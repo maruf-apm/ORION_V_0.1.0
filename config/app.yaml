@@ -1,0 +1,16 @@
+app:
+  name: ORION
+  version: "0.1.0"
+  environment: development
+
+inference:
+  provider: local
+  base_url: http://127.0.0.1:8080
+  model: Qwen3-8B
+  timeout: 120.0
+
+  generation:
+    temperature: 0.8
+    max_tokens: 2048
+
+  api_key_env: null
