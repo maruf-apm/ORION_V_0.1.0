@@ -14,3 +14,10 @@ inference:
     max_tokens: 2048
 
   api_key_env: null
+
+database:
+  host: 127.0.0.1
+  port: 5432
+  name: orion_db
+  user: orion_app
+  password_env: POSTGRES_PASSWORD
