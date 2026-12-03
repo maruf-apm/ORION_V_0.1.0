@@ -8,7 +8,13 @@ from orion_v0.errors import ConfigError, DatabaseError
 from orion_v0.inference.client import InferenceClient
 from orion_v0.interfaces.terminal import TerminalChat
 from orion_v0.logging_setup import setup_logging
-from orion_v0.memory.db import build_engine, check_connection
+from orion_v0.memory.db import (
+    build_engine,
+    build_session_factory,
+    check_connection,
+    init_db,
+)
+from orion_v0.memory.store import ConversationStore
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +34,17 @@ def main() -> int:
     try:
         engine = build_engine(settings.database)
         check_connection(engine)
+        init_db(engine)
     except DatabaseError as exc:
         logger.error("%s", exc)
         logger.debug("Database startup failure", exc_info=True)
         return 1
 
+    store = ConversationStore(build_session_factory(engine))
+
     try:
         with InferenceClient(settings.inference) as client:
-            TerminalChat(client).run()
+            TerminalChat(client, store).run()
     finally:
         engine.dispose()
     return 0

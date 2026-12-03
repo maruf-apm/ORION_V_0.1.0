@@ -1,14 +1,14 @@
 import logging
 import os
-from re import S
-from sys import version
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from orion_v0.config import DatabaseConfig
 from orion_v0.errors import DatabaseError
+from orion_v0.memory.models import Base
 
 logger = logging.getLogger(__name__)
 
@@ -44,3 +44,18 @@ def check_connection(engine: Engine) -> None:
         ) from exc
 
     logger.info("Connected to PostgreSQL: %s", version)
+
+def build_session_factory(engine: Engine) -> sessionmaker[Session]:
+    """Return a factory that creates database sessions. """
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+def init_db(engine: Engine) -> None:
+    """Create any missing tables."""
+    try:
+        Base.metadata.create_all(engine)
+    except SQLAlchemyError as exc:
+        raise DatabaseError(
+            "could not create database tables. Does the database user have "
+            "CREATE permission on the public schema?"
+        ) from exc
+    logger.info("Database tables ready")
