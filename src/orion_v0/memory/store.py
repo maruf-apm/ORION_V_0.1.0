@@ -72,7 +72,7 @@ class ConversationStore:
         except SQLAlchemyError as exc:
             raise DatabaseError("Could not save the conversation.") from exc
 
-    def list_converstions(self, limit: int = 20) -> list[ConversationSummary]:
+    def list_conversations(self, limit: int = 20) -> list[ConversationSummary]:
         """Return the most receltly active conversations, newest first."""
         stmt = (
             select(
@@ -118,3 +118,38 @@ class ConversationStore:
             raise DatabaseError("Could not load the conversation.") from exc
 
         return [{"role": role, "content": content} for role, content in rows]
+
+
+    def delete_conversation(self, conversation_id: int) -> bool:
+        """Delete a conversation and its associated messages."""
+
+        try:
+            with self._session_factory() as session:
+                conversation = session.get(
+                    Conversation,
+                    conversation_id,
+                )
+
+                if conversation is None:
+                    return False
+
+                # Delete associated messages first.
+                session.execute(
+                    select(Message.id)
+                    .where(Message.conversation_id == conversation_id)
+                )
+
+                session.query(Message).filter(
+                    Message.conversation_id == conversation_id
+                ).delete(synchronize_session=False)
+
+                session.delete(conversation)
+                session.commit()
+
+                return True
+
+        except SQLAlchemyError as exc:
+            raise DatabaseError(
+                "Could not delete the conversation."
+            ) from exc
+

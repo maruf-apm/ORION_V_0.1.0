@@ -15,6 +15,7 @@ from orion_v0.memory.db import (
     init_db,
 )
 from orion_v0.memory.store import ConversationStore
+from orion_v0.services.chat import ChatService
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,12 @@ def main() -> int:
 
     try:
         with InferenceClient(settings.inference) as client:
-            TerminalChat(client, store).run()
+            chat_service = ChatService(
+                client=client,
+                store=store,
+            )
+
+            TerminalChat(chat_service).run()
     finally:
         engine.dispose()
     return 0

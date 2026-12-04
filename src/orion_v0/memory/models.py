@@ -9,7 +9,12 @@ from sqlalchemy import(
     Text,
     func,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
+    relationship,
+)
 
 class Base(DeclarativeBase):
     """Base class for all ORION database models."""
@@ -21,6 +26,11 @@ class Conversation(Base):
     title: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
     )
 
     messages: Mapped[list["Message"]] = relationship(
@@ -49,7 +59,7 @@ class Message(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    Conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+    conversation: Mapped["Conversation"] = relationship(back_populates="messages")
 
     def __repr__(self) -> str:
         return f"Message(id={self.id}, role={self.role!r})"

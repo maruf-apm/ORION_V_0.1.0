@@ -1,8 +1,7 @@
 import logging
 
 from orion_v0.errors import DatabaseError, InferenceError
-from orion_v0.inference.client import InferenceClient
-from orion_v0.memory.store import ConversationStore
+from orion_v0.services.chat import ChatService
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +14,7 @@ HELP_TEXT = """Commands:
     /help show this help
     /clear start a fresh conversation
     /history show number of messages in this conversation
+    /delete <id> delete a saved conversation
     /exit quit ORION"""
 
 class TerminalChat:
@@ -22,12 +22,10 @@ class TerminalChat:
 
     def __init__(
             self,
-            client: InferenceClient,
-            store: ConversationStore,
+            chat_service: ChatService,
             system_prompt: str = SYSTEM_PROMPT,
     ) -> None:
-        self._client = client
-        self._store = store
+        self._chat_service = chat_service
         self._system_prompt = system_prompt
         self._history: list[dict[str, str]] = []
         self._conversation_id: int | None = None
@@ -62,7 +60,7 @@ class TerminalChat:
     def _handle_command(self, command: str) -> bool:
         """Handle a slash command. Return False if the app should exit."""
         parts = command.split()
-        name = command.lower()
+        name = parts[0].lower()
         args = parts[1:]
 
         if name == "/exit":
@@ -75,6 +73,8 @@ class TerminalChat:
             self._show_conversations()
         elif name == "/open":
             self._open_conversation(args)
+        elif name == "/delete":
+            self._delete_conversation(args)
         elif name == "/history":
             print(f"Messages in history: {len(self._history) -1 }\n")
         elif name == "/help":
@@ -85,7 +85,7 @@ class TerminalChat:
 
     def _show_conversations(self) -> None:
         try:
-            conversations = self._store.list_converstions()
+            conversations = self._chat_service.list_conversations()
         except DatabaseError as exc:
             logger.debug("List faild", exc_info=True)
             print(f"\n[error] {exc}\n")
@@ -108,7 +108,7 @@ class TerminalChat:
 
         conversation_id = int(args[0])
         try:
-            messages = self._store.get_messages(conversation_id)
+            messages = self._chat_service.get_conversation(conversation_id)
         except DatabaseError as exc:
             logger.debug("Open faild", exc_info=True)
             print(f"\n[error] {exc}\n")
@@ -126,26 +126,66 @@ class TerminalChat:
             print(f"{speaker}: {message['content']}\n")
         print("--- You can continue from here ---\n")
 
-    def _ask(self, user_text: str) -> None:
-        """Send one user message and print the reply and save the exchange."""
 
-        self._history.append({"role": "user", "content": user_text})
+    def _delete_conversation(self, args: list[str]) -> None:
+        """Delete a saved conversation."""
+
+        if len(args) != 1 or not args[0].isdigit():
+            print("Usage: /delete <id>\n")
+            return
+
+        conversation_id = int(args[0])
+
+        confirm = input(
+            f"Delete conversation #{conversation_id}? (y/n): "
+        ).strip().lower()
+
+        if confirm != "y":
+            print("Deletion cancelled.\n")
+            return
 
         try:
-            reply = self._client.chat(self._history)
-        except InferenceError as exc:
-            self._history.pop()   # keep history consistent
-            logger.debug("Chat turn failed", exc_info=True)
+            deleted = self._chat_service.delete_conversation(
+                conversation_id
+            )
+        except DatabaseError as exc:
+            logger.exception("Conversation deletion failed")
             print(f"\n[error] {exc}\n")
             return
 
-        self._history.append({"role": "assistant", "content": reply})
-        print(f"\nORION: {reply}\n")
+        if not deleted:
+            print(f"Conversation #{conversation_id} not found.\n")
+            return
+
+        if self._conversation_id == conversation_id:
+            self.reset()
+
+        print(f"Conversation #{conversation_id} deleted.\n")
+
+
+    def _ask(self, user_text: str) -> None:
+        """Send one user message and display the reply."""
 
         try:
-            self._conversation_id = self._store.save_exchange(
-                self._conversation_id, user_text, reply
+            result = self._chat_service.send_message(
+                self._conversation_id,
+                user_text,
             )
+        except InferenceError as exc:
+            logger.debug("Chat turn failed", exc_info=True)
+            print(f"\n[error] {exc}\n")
+            return
         except DatabaseError as exc:
-            logger.debug("Save failed", exc_info=True)
-            print(f"[warning] This exchange was not saved: {exc}\n")
+            logger.debug("Conversation retrieval failed", exc_info=True)
+            print(f"\n[error] {exc}\n")
+            return
+
+        self._conversation_id = result.conversation_id
+
+        print(f"\nORION: {result.reply}\n")
+
+        if not result.saved:
+            print(
+                f"[warning] This exchange was not saved: "
+                f"{result.save_error}\n"
+            )
